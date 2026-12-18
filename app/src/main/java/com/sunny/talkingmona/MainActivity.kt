@@ -11,6 +11,7 @@ import android.speech.RecognizerIntent
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -21,18 +22,21 @@ import android.graphics.Color
 import android.view.View
 import android.animation.ObjectAnimator
 import android.animation.AnimatorSet
-import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import java.util.Locale
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private lateinit var image: ImageView
     private lateinit var status: TextView
+    private lateinit var face: TextView
     private var speech: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val handler = Handler(Looper.getMainLooper())
     private var ready = false
     private var listening = false
+    private var speaking = false
+    private var animation: AnimatorSet? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,51 +45,108 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             WindowManager.LayoutParams.FLAG_FULLSCREEN,
             WindowManager.LayoutParams.FLAG_FULLSCREEN
         )
-        window.navigationBarColor = Color.rgb(25, 18, 42)
+        window.navigationBarColor = Color.BLACK
 
         val root = FrameLayout(this)
-        root.setBackgroundColor(Color.rgb(25, 18, 42))
+        root.setBackgroundColor(Color.BLACK)
 
         image = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleType = ImageView.ScaleType.CENTER_CROP
             setImageBitmap(assets.open("mona.jpg").use {
                 BitmapFactory.decodeStream(it)
             })
         }
         root.addView(image, FrameLayout.LayoutParams(-1, -1))
 
+        face = TextView(this).apply {
+            text = "😊"
+            textSize = 48f
+            gravity = Gravity.CENTER
+            setShadowLayer(12f, 0f, 3f, Color.BLACK)
+        }
+        root.addView(face, FrameLayout.LayoutParams(-1, 110, Gravity.TOP))
+
         status = TextView(this).apply {
-            text = "Mona sun rahi hai... ❤️"
-            textSize = 17f
+            text = "Mona aa gayi! ❤️"
+            textSize = 19f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setPadding(12, 16, 12, 24)
-            setBackgroundColor(0x55000000)
+            setPadding(16, 22, 16, 30)
+            setBackgroundColor(0x77000000)
         }
-        val lp = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
-        root.addView(status, lp)
+        root.addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         setContentView(root)
-
         tts = TextToSpeech(this, this)
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(
-                arrayOf(Manifest.permission.RECORD_AUDIO), 100
-            )
-        } else {
-            startMona()
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 100)
         }
     }
 
     override fun onInit(result: Int) {
-        if (result == TextToSpeech.SUCCESS) {
-            tts?.language = Locale("hi", "IN")
-            tts?.setPitch(1.65f)
-            tts?.setSpeechRate(1.12f)
-            ready = true
-            startMona()
+        if (result != TextToSpeech.SUCCESS) {
+            status.text = "Voice start nahi hui!"
+            return
+        }
+
+        tts?.language = Locale("hi", "IN")
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) {
+                runOnUiThread {
+                    speaking = true
+                    status.text = "Mona bol rahi hai 😂"
+                    startFaceAnimation()
+                }
+            }
+
+            override fun onDone(id: String?) {
+                runOnUiThread {
+                    speaking = false
+                    stopFaceAnimation()
+                    face.text = "😏"
+                    status.text = "Aur bolo Sunny! ❤️"
+                    listenAgain()
+                }
+            }
+
+            override fun onError(id: String?) {
+                runOnUiThread {
+                    speaking = false
+                    stopFaceAnimation()
+                    listenAgain()
+                }
+            }
+        })
+
+        ready = true
+        startMona()
+    }
+
+    private fun startFaceAnimation() {
+        stopFaceAnimation()
+        val zoom = ObjectAnimator.ofFloat(image, View.SCALE_X, 1f, 1.035f, 1f)
+        val bounce = ObjectAnimator.ofFloat(image, View.SCALE_Y, 1f, 0.97f, 1f)
+        animation = AnimatorSet().apply {
+            playTogether(zoom, bounce)
+            duration = 350
+            start()
+        }
+        face.text = "😜"
+        animation?.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animator: android.animation.Animator) {
+                if (speaking) startFaceAnimation()
+            }
+        })
+    }
+
+    private fun stopFaceAnimation() {
+        animation?.cancel()
+        animation = null
+        if (::image.isInitialized) {
+            image.scaleX = 1f
+            image.scaleY = 1f
         }
     }
 
@@ -104,16 +165,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speech?.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     listening = true
-                    status.text = "Mona sun rahi hai... ❤️"
+                    face.text = "👂"
+                    status.text = "Haan Sunny, bolo! ❤️"
                 }
 
                 override fun onBeginningOfSpeech() {
-                    status.text = "Bol bol, main sun rahi hoon! 😁"
+                    status.text = "Sun rahi hoon... 😁"
                 }
 
                 override fun onEndOfSpeech() {
                     listening = false
-                    status.text = "Mona soch rahi hai..."
+                    status.text = "Sochne do zara... 🤔"
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -123,7 +185,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     )?.firstOrNull()
 
                     if (!words.isNullOrBlank()) {
-                        repeatWords(words)
+                        repeatFunny(words)
                     } else {
                         listenAgain()
                     }
@@ -140,58 +202,42 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onRmsChanged(rmsdB: Float) {}
             })
         }
+
         listenAgain()
     }
 
     private fun listenAgain() {
-        if (!ready || isFinishing || listening) return
+        if (!ready || isFinishing || listening || speaking) return
+
         handler.postDelayed({
-            if (isFinishing || listening) return@postDelayed
+            if (isFinishing || listening || speaking) return@postDelayed
+
             try {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                intent.putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                )
-                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                    )
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
                 speech?.startListening(intent)
-            } catch (e: Exception) {
-                status.text = "Mona microphone start nahi kar paayi."
+            } catch (_: Exception) {
+                status.text = "Mic start nahi hua. App reopen karo."
             }
-        }, 900)
+        }, 800)
     }
 
-    private fun repeatWords(words: String) {
-        status.text = words
-        val pulseX = PropertyValuesHolder.ofFloat(
-            View.SCALE_X, 1f, 1.035f, 1f
-        )
-        val pulseY = PropertyValuesHolder.ofFloat(
-            View.SCALE_Y, 1f, 1.035f, 1f
-        )
-        ObjectAnimator.ofPropertyValuesHolder(image, pulseX, pulseY).apply {
-            duration = 450
-            repeatCount = 2
-            start()
-        }
+    private fun repeatFunny(words: String) {
+        val expressions = listOf("😂", "😜", "🤪", "😎", "🤭", "😏")
+        face.text = expressions.random()
+        status.text = "Ab meri baari! 😁"
 
-        tts?.setPitch(1.65f)
-        tts?.speak(words, TextToSpeech.QUEUE_FLUSH, null, "MONA_REPEAT")
-        tts?.setOnUtteranceProgressListener(
-            object : android.speech.tts.UtteranceProgressListener() {
-                override fun onStart(id: String?) {
-                    runOnUiThread {
-                        status.text = "Mona: $words 😂"
-                    }
-                }
-                override fun onDone(id: String?) {
-                    runOnUiThread { listenAgain() }
-                }
-                override fun onError(id: String?) {
-                    runOnUiThread { listenAgain() }
-                }
-            }
-        )
+        tts?.setPitch(listOf(1.25f, 1.5f, 1.75f, 1.9f).random())
+        tts?.setSpeechRate(listOf(0.85f, 1.0f, 1.15f, 1.25f).random())
+
+        speaking = true
+        tts?.speak(words, TextToSpeech.QUEUE_FLUSH, null, "MONA_FUNNY")
     }
 
     override fun onRequestPermissionsResult(
@@ -200,8 +246,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 100 &&
-            grantResults.isNotEmpty() &&
+
+        if (requestCode == 100 && grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             startMona()
         } else {
@@ -211,6 +257,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        stopFaceAnimation()
         speech?.destroy()
         tts?.stop()
         tts?.shutdown()
