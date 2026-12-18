@@ -1,145 +1,219 @@
 package com.sunny.talkingmona
 
-import android.app.*
-import android.os.*
+import android.app.Activity
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
 import android.graphics.BitmapFactory
-import android.media.*
-import android.view.*
-import android.widget.*
-import java.io.File
+import android.graphics.Color
+import android.view.View
+import android.animation.ObjectAnimator
+import android.animation.AnimatorSet
+import android.animation.PropertyValuesHolder
+import java.util.Locale
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
+
+    private lateinit var image: ImageView
     private lateinit var status: TextView
-    private var recorder: MediaRecorder? = null
-    private var player: MediaPlayer? = null
-    private var file: File? = null
-    private var recording = false
+    private var speech: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var ready = false
+    private var listening = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = 0xFF171329.toInt()
-        window.navigationBarColor = 0xFF171329.toInt()
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_FULLSCREEN,
+            WindowManager.LayoutParams.FLAG_FULLSCREEN
+        )
+        window.navigationBarColor = Color.rgb(25, 18, 42)
 
-        val root = LinearLayout(this).apply {
-            orientation = 1
-            gravity = Gravity.CENTER
-            setPadding(24, 20, 24, 20)
-            setBackgroundColor(0xFF171329.toInt())
-        }
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Color.rgb(25, 18, 42))
 
-        fun label(s: String, size: Float) = TextView(this).apply {
-            text = s
-            textSize = size
-            gravity = Gravity.CENTER
-            setTextColor(-1)
-            setPadding(8, 12, 8, 12)
-        }
-
-        root.addView(label("TALKING MONA ❤️", 27f))
-
-        val character = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+        image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
             setImageBitmap(assets.open("mona.jpg").use {
                 BitmapFactory.decodeStream(it)
             })
         }
-        root.addView(character, LinearLayout.LayoutParams(260, 340).apply {
-            setMargins(0, 15, 0, 15)
-        })
+        root.addView(image, FrameLayout.LayoutParams(-1, -1))
 
-        status = label("Hi! Main Mona hoon 😁", 17f)
-        root.addView(status)
-
-        fun button(name: String, action: () -> Unit) {
-            root.addView(Button(this).apply {
-                text = name
-                textSize = 16f
-                setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(-1, 58).apply {
-                setMargins(0, 7, 0, 7)
-            })
+        status = TextView(this).apply {
+            text = "Mona sun rahi hai... ❤️"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(12, 16, 12, 24)
+            setBackgroundColor(0x55000000)
         }
-
-        button("🎙 Start / Stop Recording") { toggleRecording() }
-        button("😂 Repeat in Funny Voice") { playFunny() }
+        val lp = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+        root.addView(status, lp)
 
         setContentView(root)
-    }
 
-    private fun toggleRecording() {
-        if (recording) {
-            try {
-                recorder?.stop()
-                recorder?.release()
-                recorder = null
-                recording = false
-                status.text = "Recording saved! Play me 😂"
-            } catch (e: Exception) {
-                status.text = "Recording failed. Try again."
-            }
-            return
-        }
+        tts = TextToSpeech(this, this)
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 20)
-            status.text = "Allow microphone, then tap Record again."
-            return
-        }
-
-        try {
-            file = File(cacheDir, "mona.m4a")
-            recorder = if (Build.VERSION.SDK_INT >= 31)
-                MediaRecorder(this) else MediaRecorder()
-
-            recorder?.apply {
-                setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setOutputFile(file!!.absolutePath)
-                prepare()
-                start()
-            }
-            recording = true
-            status.text = "🔴 Recording... Tap again to stop!"
-        } catch (e: Exception) {
-            status.text = "Microphone error"
-            recorder?.release()
-            recorder = null
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO), 100
+            )
+        } else {
+            startMona()
         }
     }
 
-    private fun playFunny() {
-        val audio = file
-        if (audio == null || !audio.exists()) {
-            status.text = "Record your voice first!"
+    override fun onInit(result: Int) {
+        if (result == TextToSpeech.SUCCESS) {
+            tts?.language = Locale("hi", "IN")
+            tts?.setPitch(1.65f)
+            tts?.setSpeechRate(1.12f)
+            ready = true
+            startMona()
+        }
+    }
+
+    private fun startMona() {
+        if (!ready || isFinishing) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) return
+
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            status.text = "Speech recognition available nahi hai."
             return
         }
-        try {
-            player?.release()
-            player = MediaPlayer().apply {
-                setDataSource(audio.absolutePath)
-                prepare()
-                playbackParams = PlaybackParams().setPitch(1.5f)
-                start()
-                setOnCompletionListener {
-                    it.release()
-                    player = null
-                    status.text = "Hahaha! 😂"
+
+        if (speech == null) {
+            speech = SpeechRecognizer.createSpeechRecognizer(this)
+            speech?.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    listening = true
+                    status.text = "Mona sun rahi hai... ❤️"
+                }
+
+                override fun onBeginningOfSpeech() {
+                    status.text = "Bol bol, main sun rahi hoon! 😁"
+                }
+
+                override fun onEndOfSpeech() {
+                    listening = false
+                    status.text = "Mona soch rahi hai..."
+                }
+
+                override fun onResults(results: Bundle?) {
+                    listening = false
+                    val words = results?.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION
+                    )?.firstOrNull()
+
+                    if (!words.isNullOrBlank()) {
+                        repeatWords(words)
+                    } else {
+                        listenAgain()
+                    }
+                }
+
+                override fun onError(error: Int) {
+                    listening = false
+                    listenAgain()
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onRmsChanged(rmsdB: Float) {}
+            })
+        }
+        listenAgain()
+    }
+
+    private fun listenAgain() {
+        if (!ready || isFinishing || listening) return
+        handler.postDelayed({
+            if (isFinishing || listening) return@postDelayed
+            try {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                intent.putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                speech?.startListening(intent)
+            } catch (e: Exception) {
+                status.text = "Mona microphone start nahi kar paayi."
+            }
+        }, 900)
+    }
+
+    private fun repeatWords(words: String) {
+        status.text = words
+        val pulseX = PropertyValuesHolder.ofFloat(
+            View.SCALE_X, 1f, 1.035f, 1f
+        )
+        val pulseY = PropertyValuesHolder.ofFloat(
+            View.SCALE_Y, 1f, 1.035f, 1f
+        )
+        ObjectAnimator.ofPropertyValuesHolder(image, pulseX, pulseY).apply {
+            duration = 450
+            repeatCount = 2
+            start()
+        }
+
+        tts?.setPitch(1.65f)
+        tts?.speak(words, TextToSpeech.QUEUE_FLUSH, null, "MONA_REPEAT")
+        tts?.setOnUtteranceProgressListener(
+            object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) {
+                    runOnUiThread {
+                        status.text = "Mona: $words 😂"
+                    }
+                }
+                override fun onDone(id: String?) {
+                    runOnUiThread { listenAgain() }
+                }
+                override fun onError(id: String?) {
+                    runOnUiThread { listenAgain() }
                 }
             }
-            status.text = "Mona is repeating you! 😂"
-        } catch (e: Exception) {
-            status.text = "Playback failed"
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 100 &&
+            grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            startMona()
+        } else {
+            status.text = "Mona ko microphone permission chahiye ❤️"
         }
     }
 
     override fun onDestroy() {
-        recorder?.release()
-        player?.release()
+        handler.removeCallbacksAndMessages(null)
+        speech?.destroy()
+        tts?.stop()
+        tts?.shutdown()
         super.onDestroy()
     }
 }
