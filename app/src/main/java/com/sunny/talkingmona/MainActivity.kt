@@ -2,97 +2,71 @@ package com.sunny.talkingmona
 
 import android.app.*
 import android.os.*
-import android.content.*
-import android.graphics.*
-import android.media.*
-import android.net.Uri
-import android.view.*
-import android.widget.*
-import android.provider.MediaStore
 import android.Manifest
 import android.content.pm.PackageManager
-import android.media.PlaybackParams
+import android.graphics.BitmapFactory
+import android.media.*
+import android.view.*
+import android.widget.*
 import java.io.File
 
 class MainActivity : Activity() {
-    private lateinit var photo: ImageView
     private lateinit var status: TextView
     private var recorder: MediaRecorder? = null
-    private var audioFile: File? = null
     private var player: MediaPlayer? = null
+    private var file: File? = null
     private var recording = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(22, 18, 38)
-        window.navigationBarColor = Color.BLACK
+
+        window.statusBarColor = 0xFF171329.toInt()
+        window.navigationBarColor = 0xFF171329.toInt()
 
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = 1
             gravity = Gravity.CENTER
-            setPadding(28, 24, 28, 24)
-            setBackgroundColor(Color.rgb(22, 18, 38))
+            setPadding(24, 20, 24, 20)
+            setBackgroundColor(0xFF171329.toInt())
         }
 
-        fun text(value: String, size: Float): TextView =
-            TextView(this).apply {
-                text = value
-                textSize = size
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(8, 12, 8, 12)
-            }
+        fun label(s: String, size: Float) = TextView(this).apply {
+            text = s
+            textSize = size
+            gravity = Gravity.CENTER
+            setTextColor(-1)
+            setPadding(8, 12, 8, 12)
+        }
 
-        fun button(value: String, action: () -> Unit) {
-            val b = Button(this).apply {
-                text = value
+        root.addView(label("TALKING MONA ❤️", 27f))
+
+        val character = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageBitmap(assets.open("mona.jpg").use {
+                BitmapFactory.decodeStream(it)
+            })
+        }
+        root.addView(character, LinearLayout.LayoutParams(260, 340).apply {
+            setMargins(0, 15, 0, 15)
+        })
+
+        status = label("Hi! Main Mona hoon 😁", 17f)
+        root.addView(status)
+
+        fun button(name: String, action: () -> Unit) {
+            root.addView(Button(this).apply {
+                text = name
                 textSize = 16f
                 setOnClickListener { action() }
-            }
-            root.addView(b, LinearLayout.LayoutParams(-1, 58).apply {
+            }, LinearLayout.LayoutParams(-1, 58).apply {
                 setMargins(0, 7, 0, 7)
             })
         }
 
-        root.addView(text("🐵 TALKING MONA", 27f))
-        root.addView(text("Your photo. Your voice. Funny reactions!", 14f))
-
-        photo = ImageView(this).apply {
-            setImageResource(android.R.drawable.ic_menu_gallery)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.rgb(55, 45, 75))
-        }
-        root.addView(photo, LinearLayout.LayoutParams(230, 230).apply {
-            setMargins(0, 12, 0, 12)
-        })
-
-        status = text("Choose your character to begin!", 15f)
-        root.addView(status)
-
-        button("🖼 Choose from Gallery") { choosePhoto() }
-        button("🎙 Start Recording / Stop") { toggleRecording() }
-        button("😂 Play Funny Voice") { playFunny() }
-        button("🔄 Check App Updates") {
-            startActivity(Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://github.com/sunnypatildevagroup-blip/TalkingMona/releases")))
-        }
+        button("🎙 Start / Stop Recording") { toggleRecording() }
+        button("😂 Repeat in Funny Voice") { playFunny() }
 
         setContentView(root)
-    }
-
-    private fun choosePhoto() {
-        val intent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
-        startActivityForResult(intent, 10)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 10 && resultCode == RESULT_OK) {
-            data?.data?.let {
-                photo.setImageURI(it)
-                status.text = "Character selected! Now record your voice."
-            }
-        }
     }
 
     private fun toggleRecording() {
@@ -102,9 +76,9 @@ class MainActivity : Activity() {
                 recorder?.release()
                 recorder = null
                 recording = false
-                status.text = "Recording saved! Tap Play Funny Voice."
+                status.text = "Recording saved! Play me 😂"
             } catch (e: Exception) {
-                status.text = "Recording failed. Please try again."
+                status.text = "Recording failed. Try again."
             }
             return
         }
@@ -112,60 +86,60 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 20)
+            status.text = "Allow microphone, then tap Record again."
             return
         }
 
         try {
-            audioFile = File(cacheDir, "mona_voice.m4a")
+            file = File(cacheDir, "mona.m4a")
             recorder = if (Build.VERSION.SDK_INT >= 31)
                 MediaRecorder(this) else MediaRecorder()
+
             recorder?.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setOutputFile(audioFile!!.absolutePath)
+                setOutputFile(file!!.absolutePath)
                 prepare()
                 start()
             }
             recording = true
-            status.text = "🔴 Recording... Tap again to stop."
+            status.text = "🔴 Recording... Tap again to stop!"
         } catch (e: Exception) {
-            status.text = "Microphone error: ${e.message}"
+            status.text = "Microphone error"
             recorder?.release()
             recorder = null
         }
     }
 
     private fun playFunny() {
-        val file = audioFile
-        if (file == null || !file.exists()) {
-            status.text = "Record something first!"
+        val audio = file
+        if (audio == null || !audio.exists()) {
+            status.text = "Record your voice first!"
             return
         }
         try {
             player?.release()
             player = MediaPlayer().apply {
-                setDataSource(file.absolutePath)
+                setDataSource(audio.absolutePath)
                 prepare()
-                if (Build.VERSION.SDK_INT >= 23) {
-                    playbackParams = PlaybackParams().setPitch(1.5f).setSpeed(1f)
-                }
+                playbackParams = PlaybackParams().setPitch(1.5f)
                 start()
                 setOnCompletionListener {
                     it.release()
                     player = null
-                    status.text = "😂 Mona finished repeating!"
+                    status.text = "Hahaha! 😂"
                 }
             }
-            status.text = "😂 Mona is repeating you!"
+            status.text = "Mona is repeating you! 😂"
         } catch (e: Exception) {
-            status.text = "Playback error: ${e.message}"
+            status.text = "Playback failed"
         }
     }
 
     override fun onDestroy() {
-        try { recorder?.release() } catch (_: Exception) {}
-        try { player?.release() } catch (_: Exception) {}
+        recorder?.release()
+        player?.release()
         super.onDestroy()
     }
 }
